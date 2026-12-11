@@ -14,7 +14,7 @@ constexpr int N=10;
 long samples[N]; int count=0,head=0;
 uint32_t lastReady=0,lastDraw=0,requestAt=0;
 bool pending=false,zeroSet=false,calibrated=false;
-double zero=0,factor=0,knownMass=100;
+double zero=0,calibrationZero=0,factor=0,knownMass=100;
 bool calibrating=false;
 bool stableState[5],candidate[5]; uint32_t changed[5];
 char uid[21]="--";
@@ -66,8 +66,8 @@ void loop(){
         if(i==3){pending=false;calibrating=false;status="Cancelled";}
         if(i==4 && !pending){
           if(!zeroSet)status="Tare empty first";
-          else if(!calibrating){calibrating=true;status="Add known mass";}
-          else {double m;if(stats(m)&&fabs(m-zero)>1000){factor=(m-zero)/knownMass;calibrated=true;calibrating=false;status="Calibrated (RAM)";}else status="Unstable / low span";}
+          else if(!calibrating){if(calibrated){status="Reboot to recalibrate";}else{calibrating=true;status="Add known mass";}}
+          else {double m;if(stats(m)&&fabs(m-zero)>1000){factor=(m-zero)/knownMass;calibrationZero=zero;calibrated=true;calibrating=false;status="Calibrated (RAM)";}else status="Unstable / low span";}
         }
       }
     }
@@ -75,7 +75,7 @@ void loop(){
   double mean=0;bool stable=stats(mean);
   if(pending){
     if(now-requestAt>=5000){pending=false;status="Tare failed";}
-    else if(stable && (!calibrated || fabs((mean-zero)/factor)<=5000)){zero=mean;zeroSet=true;pending=false;status="Tare complete";}
+    else if(stable && (!calibrated || fabs((mean-calibrationZero)/factor)<=5000)){zero=mean;zeroSet=true;pending=false;status="Tare complete";}
   }
   if(reader.PICC_IsNewCardPresent()&&reader.PICC_ReadCardSerial()){
     int len=reader.uid.size;if(len>10)len=10;
@@ -90,7 +90,7 @@ void loop(){
     display.setCursor(30,65);display.print(calibrating?"Calibration":"Bench weighing");
     display.setCursor(25,95);
     if(count==0)display.print("HX711 error");
-    else if(calibrated&&zeroSet){double g=(mean-zero)/factor;if(count<N)display.print("Sampling");else if(fabs(g)>5000)display.print("Over range");else {display.print(g,1);display.print(" g");}}
+    else if(calibrated&&zeroSet){double g=(mean-zero)/factor;if(!stable)display.print("Unstable");else if(fabs((mean-calibrationZero)/factor)>5000)display.print("Over range");else {display.print(g,1);display.print(" g");}}
     else {display.print("Raw ");display.print(samples[(head+N-1)%N]);}
     display.setTextSize(1);display.setCursor(35,125);display.print(stable?"Stable":"Not stable");
     display.setCursor(35,140);display.print(status);
